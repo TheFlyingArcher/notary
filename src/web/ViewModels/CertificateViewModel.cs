@@ -21,6 +21,11 @@ namespace Notary.Web.ViewModels
         }
 
         /// <summary>
+        /// Get or set the verified proof that the private key is on a YubiKey; null when there is none
+        /// </summary>
+        public CertificateAttestation? Attestation { get; set; }
+
+        /// <summary>
         /// Get or set the kind of CA, such as Root or TLS/SSL (CAs only)
         /// </summary>
         public string CaKind { get; set; }
@@ -78,7 +83,21 @@ namespace Notary.Web.ViewModels
 
         public List<TreeItemData<CertificateIssuerTreeItem>> Issuers { get; }
 
-        public Algorithm KeyAlgorithm { get; set; }
+        /// <summary>
+        /// Get or set whether Notary is meant to hold the private key; false when it is held elsewhere, e.g. on a smart
+        /// card. True until the certificate is loaded, so the page does not briefly say otherwise
+        /// </summary>
+        public bool HasStoredKey { get; set; } = true;
+
+        /// <summary>
+        /// Get or set whether the private key should be in Notary's storage but was not found
+        /// </summary>
+        public bool IsStoredKeyMissing { get; set; }
+
+        /// <summary>
+        /// Get or set the key algorithm, or null if it could not be read
+        /// </summary>
+        public Algorithm? KeyAlgorithm { get; set; }
 
         public List<string> KeyUsages
         {

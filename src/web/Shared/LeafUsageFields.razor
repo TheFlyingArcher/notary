@@ -1,0 +1,25 @@
+@using Notary.Web.ViewModels
+
+@if (ViewModel.UsagesLocked)
+{
+    <MudAlert Severity="Severity.Info" Class="my-2">@UsageNote</MudAlert>
+}
+else
+{
+    <MudSelect T="string" Label="Extended Key Usages" MultiSelection="true"
+        @bind-SelectedValues="ViewModel.SelectedExKeyUsages" @bind-Value="_selectedExKeyUsage">
+        @foreach (var usage in ViewModel.ExtendedKeyUsages)
+        {
+            <MudSelectItem T="string" Value="usage.Key">@usage.Value</MudSelectItem>
+        }
+    </MudSelect>
+    <MudDivider Class="my-3" />
+    <MudSelect T="int" Label="Certificate Key Usages" MultiSelection="true" Required="true"
+        Error="@KeyUsageMissing" ErrorText="Select at least one key usage, e.g. Digital Signature"
+        @bind-SelectedValues="ViewModel.SelectedCertificateKeyUsage" @bind-Value="_selectedCertKeyUsage">
+        @foreach (var usage in ViewModel.AvailableKeyUsages)
+        {
+            <MudSelectItem T="int" Value="usage.Key">@usage.Value</MudSelectItem>
+        }
+    </MudSelect>
+}

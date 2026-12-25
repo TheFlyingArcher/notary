@@ -34,7 +34,8 @@ public partial class CertificateAuthorities : ComponentBase
         var parameters = new DialogParameters<DownloadCertificateDialog>
         {
             { d=> d.Slug, slug },
-            { d=> d.IsCaCertificate, true }
+            { d=> d.IsCaCertificate, true },
+            { d=> d.HasStoredKey, true }
         };
         var dialog = await Dialog.ShowAsync<DownloadCertificateDialog>("Download Certificate", parameters);
         var result = await dialog.Result;

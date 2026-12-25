@@ -138,5 +138,8 @@ public partial class DownloadCertificateDialog : ComponentBase
     // A CA's private key never leaves Notary, so the dialog does not offer the key bundle for one
     [Parameter] public bool IsCaCertificate { get; set; }
 
-    private IReadOnlyList<CertificateDownloadOption> Options => CertificateDownloadCatalog.ForCertificate(IsCaCertificate);
+    // A key Notary does not hold, such as one on a smart card, cannot be bundled either
+    [Parameter, EditorRequired] public bool HasStoredKey { get; set; }
+
+    private IReadOnlyList<CertificateDownloadOption> Options => CertificateDownloadCatalog.ForCertificate(IsCaCertificate, HasStoredKey);
 }

@@ -1,0 +1,21 @@
+@using Notary.Contract
+
+<MudSimpleTable Dense="true" Elevation="0">
+    <tbody>
+        @foreach (var (label, value) in Rows)
+        {
+            <tr>
+                <td>@label</td>
+                <td>@value</td>
+            </tr>
+        }
+    </tbody>
+</MudSimpleTable>
+@if (Attestation.IsKeyAtRisk(KeyAlgorithm))
+{
+    <MudAlert Severity="Severity.Warning" Class="mt-3">
+        On this firmware, someone who has the YubiKey and special equipment could extract an elliptic curve key. Firmware
+        5.7 fixed this, but a YubiKey's firmware cannot be updated. An RSA key is not affected. See Yubico's advisory
+        YSA-2024-03.
+    </MudAlert>
+}

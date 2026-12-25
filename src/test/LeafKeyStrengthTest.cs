@@ -25,7 +25,7 @@ public class LeafKeyStrengthTest
 
         _keys = new FakeKeyService();
         _certificateRepo = new FakeCertificateRepository();
-        _certificates = new CertificateService(config, _keys, _certificateRepo, new FakeCertificateAuthorityRepository(), baseUrlProvider.Object, new Mock<ILog>().Object);
+        _certificates = new CertificateService(config, _keys, _certificateRepo, new FakeCertificateAuthorityRepository(), new FakeRevocationRepository(), baseUrlProvider.Object, Mock.Of<IYubiKeyAttestationVerifier>(), new Mock<ILog>().Object);
     }
 
     [TestCase(EllipticCurve.P384, EllipticCurve.P256)]
@@ -134,6 +134,18 @@ public class LeafKeyStrengthTest
         Assert.That(spec.Value.Algorithm, Is.EqualTo(Algorithm.EllipticCurve));
         Assert.That(spec.Value.Curve, Is.EqualTo(expected));
         Assert.That(Notary.Security.KeyStrength.GetSecurityBits(spec.Value).Value, Is.EqualTo(bits));
+    }
+
+    [Test]
+    public void KeySpecs_CurveOfTheSameSize_IsNotTakenForP256()
+    {
+        var generator = new ECKeyPairGenerator();
+        generator.Init(new ECKeyGenerationParameters(SecObjectIdentifiers.SecP256k1, new SecureRandom()));
+
+        var spec = KeySpecs.FromKey(generator.GenerateKeyPair().Public);
+
+        Assert.That(spec.Status, Is.EqualTo(ResultStatus.Invalid));
+        Assert.That(spec.Error, Does.Contain("unsupported curve"));
     }
 
     [Test]

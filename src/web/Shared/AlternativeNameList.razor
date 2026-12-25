@@ -1,0 +1,17 @@
+<MudLink OnClick="OnAddClick">Subject Alternative Names</MudLink>
+<MudGrid Spacing="1" Class="my-2">
+    @foreach (var san in Names)
+    {
+        <MudItem xs="4">
+            @san.Name
+        </MudItem>
+        <MudItem xs="4">
+            @san.Kind
+        </MudItem>
+        <MudItem xs="4">
+            <MudLink Color="Color.Error" OnClick="@(() => Names.Remove(san))" Typo="Typo.inherit">
+                <i class="fa-sharp fa-solid fa-trash"></i>
+            </MudLink>
+        </MudItem>
+    }
+</MudGrid>

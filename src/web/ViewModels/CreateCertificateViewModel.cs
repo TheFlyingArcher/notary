@@ -1,12 +1,16 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Runtime.Serialization;
 using Notary.Contract;
+using Notary.Profiles;
+using Notary.Security;
 using Notary.Validity;
 
 namespace Notary.Web.ViewModels
 {
     public class CreateCertificateViewModel
     {
+        private bool _usagesApplied;
+
         public CreateCertificateViewModel()
         {
             Name = string.Empty;
@@ -66,6 +70,90 @@ namespace Notary.Web.ViewModels
                 "1.3.6.1.5.5.7.3.2"
             };
             SelectedCertificateKeyUsage = new List<int>();
+        }
+
+        /// <summary>
+        /// The profile of the issuing CA
+        /// </summary>
+        public CaProfile? IssuerProfile => SelectedCa == null ? null : CaProfileCatalog.Resolve(SelectedCa);
+
+        /// <summary>
+        /// The issuing CA's key, which the certificate's key must be at least as strong as
+        /// </summary>
+        public KeySpec? IssuerKey => SelectedCa == null
+            ? null
+            : new KeySpec(SelectedCa.KeyAlgorithm, SelectedCa.KeyCurve, SelectedCa.KeyLength);
+
+        /// <summary>
+        /// The issuing CA's name and purpose
+        /// </summary>
+        public string IssuerLabel => SelectedCa == null
+            ? string.Empty
+            : $"{SelectedCa.Name} ({(SelectedCa.Purpose.HasValue ? CaProfileCatalog.Get(SelectedCa.Purpose).DisplayName : "Legacy")})";
+
+        /// <summary>
+        /// Whether the issuing CA's purpose fixes the usages of what it issues, so they are applied instead of chosen
+        /// </summary>
+        public bool UsagesLocked => IssuerProfile?.LocksLeafUsages == true;
+
+        /// <summary>
+        /// Get or set whether to offer signing certificates and CRLs, which is refused when issuing from a CSR
+        /// </summary>
+        public bool OffersCaKeyUsages { get; set; } = true;
+
+        /// <summary>
+        /// The key usages the certificate's key can carry; an EC key cannot encipher (RFC 5480)
+        /// </summary>
+        public IEnumerable<KeyValuePair<int, string>> AvailableKeyUsages => CertificateKeyUsages.Where(u =>
+            (OffersCaKeyUsages || (CertificateKeyUsage)u.Key is not (CertificateKeyUsage.KeyCertSign or CertificateKeyUsage.CrlSign))
+            && CaProfileCatalog.CheckKeyUsagesForAlgorithm(KeyAlgorithm, [(CertificateKeyUsage)u.Key]).IsSuccess);
+
+        /// <summary>
+        /// Apply the issuing CA's usages, or put the editable defaults back when leaving a locked CA
+        /// </summary>
+        public void RefreshUsages()
+        {
+            var profile = IssuerProfile;
+
+            if (profile is { LocksLeafUsages: true })
+            {
+                SelectedExKeyUsages = [.. profile.LeafExtendedKeyUsages];
+                SelectedCertificateKeyUsage = [.. profile.GetLeafKeyUsages(KeyAlgorithm).Select(u => (int)u)];
+                _usagesApplied = true;
+            }
+            else if (_usagesApplied)
+            {
+                ResetUsages();
+                _usagesApplied = false;
+            }
+        }
+
+        /// <summary>
+        /// Drop chosen key usages the key cannot carry
+        /// </summary>
+        public void DropUnavailableKeyUsages()
+        {
+            SelectedCertificateKeyUsage = [.. SelectedCertificateKeyUsage.Where(u => AvailableKeyUsages.Any(a => a.Key == u))];
+        }
+
+        /// <summary>
+        /// The validity periods offered. A self-signed certificate has no issuer to cap it; an issuing CA caps the
+        /// certificate at the CA's expiry
+        /// </summary>
+        public IReadOnlyList<ValidityOption> ValidityOptions =>
+            ValidityPolicy.Evaluate(CertificateRole.Leaf, DateTime.UtcNow, SelectedCa?.NotAfter);
+
+        /// <summary>
+        /// Keep the chosen period if it is still allowed, otherwise fall back to the recommended or longest allowed one
+        /// </summary>
+        public void RefreshValidity()
+        {
+            var allowed = ValidityOptions.Where(o => o.IsAllowed).ToList();
+
+            if (SelectedPeriod != null && allowed.Any(o => o.Period == SelectedPeriod))
+                return;
+
+            SelectedPeriod = (allowed.FirstOrDefault(o => o.IsRecommended) ?? allowed.LastOrDefault())?.Period;
         }
 
         public void Reset()

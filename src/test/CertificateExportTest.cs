@@ -39,7 +39,7 @@ public class CertificateExportTest
         _keys = new FakeKeyService();
         _certificateRepo = new FakeCertificateRepository();
         _caRepo = new FakeCertificateAuthorityRepository();
-        _certificates = new CertificateService(config, _keys, _certificateRepo, _caRepo, baseUrlProvider.Object, log);
+        _certificates = new CertificateService(config, _keys, _certificateRepo, _caRepo, new FakeRevocationRepository(), baseUrlProvider.Object, Mock.Of<IYubiKeyAttestationVerifier>(), log);
         _service = new CertificateAuthorityService(_caRepo, _certificates, config, log);
     }
 

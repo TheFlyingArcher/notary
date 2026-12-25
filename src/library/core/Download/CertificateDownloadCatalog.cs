@@ -60,12 +60,14 @@ public static class CertificateDownloadCatalog
 
     /// <summary>
     /// Get the options that may be offered for a certificate. A certificate authority's private key never leaves
-    /// Notary, so for one the options that include a private key are left out.
+    /// Notary, and a key held outside Notary was never here, so for either the options that include a private key are
+    /// left out.
     /// </summary>
     /// <param name="isCaCertificate">Whether the certificate is a certificate authority</param>
-    public static IReadOnlyList<CertificateDownloadOption> ForCertificate(bool isCaCertificate)
+    /// <param name="hasStoredKey">Whether Notary holds the certificate's private key</param>
+    public static IReadOnlyList<CertificateDownloadOption> ForCertificate(bool isCaCertificate, bool hasStoredKey)
     {
-        return isCaCertificate
+        return isCaCertificate || !hasStoredKey
             ? _options.Where(o => !o.ContainsPrivateKey).ToList()
             : _options;
     }

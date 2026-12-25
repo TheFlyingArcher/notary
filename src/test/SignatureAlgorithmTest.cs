@@ -29,7 +29,7 @@ public class SignatureAlgorithmTest
         var log = new Mock<ILog>().Object;
 
         var keys = new FakeKeyService();
-        _certificates = new CertificateService(config, keys, new FakeCertificateRepository(), new FakeCertificateAuthorityRepository(), baseUrlProvider.Object, log);
+        _certificates = new CertificateService(config, keys, new FakeCertificateRepository(), new FakeCertificateAuthorityRepository(), new FakeRevocationRepository(), baseUrlProvider.Object, Mock.Of<IYubiKeyAttestationVerifier>(), log);
         _revocations = new CertificateRevokeService(new FakeRevocationRepository(), new FakeCrlRepository(), _certificates, keys, log, config);
     }
 

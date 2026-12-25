@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Yubico's certificates, which YubiKey attestations must lead back to. See Yubico/SOURCE.md -->
+    <EmbeddedResource Include="Yubico\*.pem" LogicalName="Yubico/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Notary.Test" />
   </ItemGroup>
 

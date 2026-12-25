@@ -13,12 +13,16 @@
         <Authorized>
             <MudButton ButtonType="ButtonType.Button" Color="Color.Primary" Variant="Variant.Filled"
                 Href="@CreateCertificateHref" Disabled="@(IsLoading || SelectedCa == null)">Create Certificate</MudButton>
+            <MudButton ButtonType="ButtonType.Button" Color="Color.Primary" Variant="Variant.Outlined" Class="ml-2"
+                Href="@SignCsrHref" Disabled="@(IsLoading || SelectedCa == null)">Sign a CSR</MudButton>
             <MudButton ButtonType="ButtonType.Button" Color="Color.Secondary" Variant="Variant.Outlined" Class="ml-2"
                 Href="/certificates/create-self-signed" Disabled="@IsLoading">Create Self-Signed Certificate</MudButton>
         </Authorized>
         <NotAuthorized>
             <MudButton ButtonType="ButtonType.Button" Color="Color.Primary" Variant="Variant.Filled" Disabled="true">
                 Create Certificate</MudButton>
+            <MudButton ButtonType="ButtonType.Button" Color="Color.Primary" Variant="Variant.Outlined" Class="ml-2"
+                Disabled="true">Sign a CSR</MudButton>
             <MudButton ButtonType="ButtonType.Button" Color="Color.Secondary" Variant="Variant.Outlined" Class="ml-2"
                 Disabled="true">Create Self-Signed Certificate</MudButton>
         </NotAuthorized>
@@ -66,7 +70,7 @@
                 &nbsp;
                 <MudFab Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download"
                     Disabled="@context.RevocationDate.HasValue"
-                    OnClick="@(()=>OnCertificateDownloadClick(context.Slug))" Size="Size.Small" />
+                    OnClick="@(()=>OnCertificateDownloadClick(context))" Size="Size.Small" />
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>

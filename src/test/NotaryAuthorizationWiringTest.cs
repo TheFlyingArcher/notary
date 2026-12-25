@@ -69,6 +69,27 @@ public class NotaryAuthorizationWiringTest
     }
 
     [Test]
+    public void SigningARequest_NeedsCertificateCreate()
+    {
+        var request = new CsrIssueRequest([], null, null, null, [], DateTime.UtcNow, [], [], null);
+        using var userContainer = BuildContainer(UserWithRole(NotaryRoles.User), new Mock<ICertificateRepository>());
+        using var noUserContainer = BuildContainer(null, new Mock<ICertificateRepository>());
+        Assert.ThrowsAsync<NotaryAuthorizationException>(async () => await noUserContainer.Resolve<ICertificateService>().CheckIssuerAsync("unknown"));
+        using var writerContainer = BuildContainer(UserWithRole(NotaryRoles.Writer), new Mock<ICertificateRepository>());
+        var user = userContainer.Resolve<ICertificateService>();
+        var writer = writerContainer.Resolve<ICertificateService>();
+
+        Assert.Throws<NotaryAuthorizationException>(() => user.ReadCsr([]));
+        Assert.Throws<NotaryAuthorizationException>(() => user.CheckAttestation([], new YubiKeyAttestationFiles([], [])));
+        // Whether a CA is in force is no secret from someone who can already see its certificate
+        Assert.That(async () => (await user.CheckIssuerAsync("unknown")).Status, Is.EqualTo(ResultStatus.NotFound));
+        Assert.ThrowsAsync<NotaryAuthorizationException>(async () => await user.IssueFromCsrAsync(request));
+        // The writer gets as far as the empty request being refused
+        Assert.That(writer.ReadCsr([]).Status, Is.EqualTo(ResultStatus.Invalid));
+        Assert.That(async () => (await writer.IssueFromCsrAsync(request)).Status, Is.EqualTo(ResultStatus.Invalid));
+    }
+
+    [Test]
     public void ResolvedService_HostWithNoUser_IsDeniedExceptAnonymousMethods()
     {
         using var container = BuildContainer(null, new Mock<ICertificateRepository>());
@@ -77,5 +98,16 @@ public class NotaryAuthorizationWiringTest
             async () => await container.Resolve<ICertificateService>().GetAllAsync());
         Assert.DoesNotThrowAsync(async () => await container.Resolve<ICertificateService>().InitializeAsync());
         Assert.DoesNotThrowAsync(async () => await container.Resolve<ICertificateRevokeService>().GetCrlAsync(" "));
+    }
+
+    [Test]
+    public void AttestationVerifier_IsResolved_WithTheBundledCertificates()
+    {
+        using var container = BuildContainer(null, new Mock<ICertificateRepository>());
+
+        var result = container.Resolve<IYubiKeyAttestationVerifier>().Verify([], [], []);
+
+        // It would be Failed, not Invalid, if the bundled certificates could not be loaded
+        Assert.That(result.Status, Is.EqualTo(ResultStatus.Invalid));
     }
 }

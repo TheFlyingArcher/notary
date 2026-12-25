@@ -39,7 +39,7 @@ public class CertificateRevokeServiceTest
         _revocationRepo = new FakeRevocationRepository();
         _crlRepo = new FakeCrlRepository();
 
-        _certificates = new CertificateService(config, _keys, (ICertificateRepository)_certificateRepo, new FakeCertificateAuthorityRepository(), baseUrlProvider.Object, log);
+        _certificates = new CertificateService(config, _keys, (ICertificateRepository)_certificateRepo, new FakeCertificateAuthorityRepository(), _revocationRepo, baseUrlProvider.Object, Mock.Of<IYubiKeyAttestationVerifier>(), log);
         _service = new CertificateRevokeService(_revocationRepo, _crlRepo, _certificates, _keys, log, config);
     }
 
@@ -103,6 +103,21 @@ public class CertificateRevokeServiceTest
         var entry = ca1Crl.GetRevokedCertificate(Serial(leaf1));
         Assert.That(ReadReason(entry), Is.EqualTo(CrlReason.KeyCompromise));
         Assert.That(entry.GetExtensionValue(X509Extensions.InvalidityDate), Is.Not.Null, "Key compromise records an invalidity date");
+    }
+
+    [Test]
+    public async Task CertificateWithNoStoredKey_CanBeRevokedAndAppearsInTheCrl()
+    {
+        var root = await IssueAsync("root", isCa: true);
+        var ca = await IssueAsync("ca", isCa: true, parent: root);
+        var leaf = await IssueAsync("leaf", parent: ca);
+        leaf.KeySlug = null;
+        await _certificateRepo.SaveAsync(leaf);
+
+        var result = await _service.RevokeCertificateAsync(leaf.Slug, RevocationReason.KeyCompromized, "admin");
+
+        Assert.That(result.IsSuccess, Is.True, result.Error);
+        Assert.That((await GetCrlAsync(ca)).IsRevoked(Serial(leaf)), Is.True);
     }
 
     [Test]

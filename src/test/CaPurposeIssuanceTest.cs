@@ -31,7 +31,7 @@ public class CaPurposeIssuanceTest
         _keys = new FakeKeyService();
         _certificateRepo = new FakeCertificateRepository();
         _caRepo = new FakeCertificateAuthorityRepository();
-        _certificates = new CertificateService(config, _keys, _certificateRepo, _caRepo, baseUrlProvider.Object, log);
+        _certificates = new CertificateService(config, _keys, _certificateRepo, _caRepo, new FakeRevocationRepository(), baseUrlProvider.Object, Mock.Of<IYubiKeyAttestationVerifier>(), log);
         _service = new CertificateAuthorityService(_caRepo, _certificates, config, log);
     }
 
@@ -224,6 +224,49 @@ public class CaPurposeIssuanceTest
         Assert.That(rootCertificate.SubjectDN.GetValueList(X509Name.O), Is.Empty, "nothing was injected into the name");
         Assert.That(childCertificate.IssuerDN.Equivalent(rootCertificate.SubjectDN), Is.True, "the issuer matches the parent's subject");
         childCertificate.Verify(rootCertificate.GetPublicKey());
+    }
+
+    // BouncyCastle reads a leading # as hexadecimal and drops a leading backslash unless they are escaped
+    [TestCase("#1 Server")]
+    [TestCase("#abcd")]
+    [TestCase("#")]
+    [TestCase(@"\Alice")]
+    [TestCase(@"\#Alice")]
+    [TestCase(@"\")]
+    public async Task NameStartingWithASpecialCharacter_IsIssuedExactly_AndStillChains(string value)
+    {
+        var root = NewCa(CaPurpose.Root);
+        root.DistinguishedName.CommonName = value;
+        root.DistinguishedName.Organization = value;
+        var rootResult = await _service.CreateAsync(root, null);
+        Assert.That(rootResult.IsSuccess, Is.True, rootResult.Error);
+        var child = await CreateAsync(CaPurpose.TlsSsl, parent: root);
+
+        var rootRecord = await _certificates.GetAsync(root.CertificateSlug);
+        var childCertificate = Parse(await _certificates.GetAsync(child.CertificateSlug));
+
+        // Read by .NET, because BouncyCastle hands these values back escaped
+        using var certificate = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(rootRecord.Data);
+        var values = certificate.SubjectName.EnumerateRelativeDistinguishedNames().Select(r => r.GetSingleElementValue());
+
+        Assert.That(values, Is.EqualTo(new[] { value, "US", value }), "organization, country, common name");
+        Assert.That(childCertificate.IssuerDN.GetEncoded(), Is.EqualTo(Parse(rootRecord).SubjectDN.GetEncoded()));
+    }
+
+    [Test]
+    public async Task IssuerName_IsCopiedFromTheCaCertificate_NotRebuiltFromItsRecord()
+    {
+        // A CA issued before leading backslashes were kept has a certificate that differs from its record. Chains are
+        // matched on the certificate, so that is the name its children must carry
+        var root = await CreateAsync(CaPurpose.Root);
+        var record = await _certificateRepo.GetAsync(root.CertificateSlug);
+        var issued = Parse(record).SubjectDN.GetEncoded();
+        record.Subject.CommonName = @"\" + record.Subject.CommonName;
+        await _certificateRepo.SaveAsync(record);
+
+        var child = await CreateAsync(CaPurpose.TlsSsl, parent: root);
+
+        Assert.That(Parse(await _certificates.GetAsync(child.CertificateSlug)).IssuerDN.GetEncoded(), Is.EqualTo(issued));
     }
 
     [Test]

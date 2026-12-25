@@ -34,10 +34,14 @@ public partial class Certificates : ComponentBase
         }
     }
 
-    // Create Certificate always issues from the selected CA
-    private string CreateCertificateHref => SelectedCa == null
+    // Create Certificate and Sign a CSR always issue from the selected CA
+    private string CreateCertificateHref => HrefForSelectedCa("/certificates/create");
+
+    private string SignCsrHref => HrefForSelectedCa("/certificates/sign-csr");
+
+    private string HrefForSelectedCa(string page) => SelectedCa == null
         ? null
-        : $"/certificates/create?ca={Uri.EscapeDataString(SelectedCa.Slug)}";
+        : $"{page}?ca={Uri.EscapeDataString(SelectedCa.Slug)}";
 
     private CertificateAuthority SelectedCa => caList.FirstOrDefault(ca => ca.Slug == selectedScope);
 
@@ -106,12 +110,13 @@ public partial class Certificates : ComponentBase
         }
     }
 
-    private async Task OnCertificateDownloadClick(string slug)
+    private async Task OnCertificateDownloadClick(Certificate certificate)
     {
         var parameters = new DialogParameters<DownloadCertificateDialog>
         {
-            { d=> d.Slug, slug },
-            { d=> d.IsCaCertificate, false }
+            { d=> d.Slug, certificate.Slug },
+            { d=> d.IsCaCertificate, false },
+            { d=> d.HasStoredKey, certificate.HasStoredKey }
         };
         var dialog = await Dialog.ShowAsync<DownloadCertificateDialog>("Download Certificate", parameters);
         var result = await dialog.Result;

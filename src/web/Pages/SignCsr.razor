@@ -1,0 +1,106 @@
+@page "/certificates/sign-csr"
+@attribute [Authorize(Roles = "NotaryAdmin,NotaryWriter")]
+@using Notary.Security
+
+<PageTitle>Sign a CSR</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6">
+    <MudText Typo="Typo.h4">Sign a CSR</MudText>
+    <MudDivider Class="mb-3" />
+    @if (_isLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Striped="true" Size="Size.Medium" />
+    }
+    @if (_issuerProblem != null)
+    {
+        <MudAlert Severity="Severity.Error">@_issuerProblem</MudAlert>
+    }
+    @if (ViewModel.SelectedCa != null)
+    {
+        <MudTextField Value="@ViewModel.IssuerLabel" Label="Issuing CA" ReadOnly="true"
+            HelperText="Certificates are issued by the CA chosen on the Certificates page" />
+
+        @if (_csr == null)
+        {
+            <MudText Class="mt-4">
+                A certificate signing request (CSR) holds a public key and proves that whoever made it has the private key,
+                for example on a YubiKey or smart card. The private key stays there; Notary never receives it.
+            </MudText>
+            @if (_csrProblem != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@_csrProblem</MudAlert>
+            }
+            <MudFileUpload T="IBrowserFile" OnFilesChanged="OnFileChosenAsync" Disabled="@_isLoading" Class="mt-4">
+                <CustomContent Context="upload">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_isLoading"
+                        OnClick="@(() => upload.OpenFilePickerAsync())">Choose a CSR file</MudButton>
+                </CustomContent>
+            </MudFileUpload>
+            <MudTextField @bind-Value="_pastedCsr" Label="Or paste the CSR" Lines="10" MaxLength="MaxPastedLength" Class="mt-4"
+                Placeholder="-----BEGIN CERTIFICATE REQUEST-----" />
+            <div class="d-flex mt-3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="ml-auto" Disabled="@_isLoading"
+                    OnClick="OnReadPastedClick">Read CSR</MudButton>
+            </div>
+        }
+        else
+        {
+            <MudForm Model="@ViewModel" @ref="_form" @bind-IsValid="_isValid">
+                <MudPaper Class="pa-4 my-4" Outlined="true">
+                    <div class="d-flex align-center">
+                        <MudText Typo="Typo.h6">Public key</MudText>
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="ml-auto" Disabled="@_isLoading"
+                            OnClick="OnUseAnotherClick">Use a different CSR</MudButton>
+                    </div>
+                    <MudText>@KeyOptions.Label(_csr.Key)</MudText>
+                    <MudText Typo="Typo.caption">SHA-256 fingerprint of the public key</MudText>
+                    <MudText Typo="Typo.body2" Style="font-family: monospace; overflow-wrap: anywhere;">@_csr.PublicKeyFingerprint</MudText>
+                </MudPaper>
+                @if (_keyProblem != null)
+                {
+                    <MudAlert Severity="Severity.Error" Class="my-3">@_keyProblem</MudAlert>
+                }
+                @if (_csr.Ignored.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Class="my-3">
+                        These parts of the CSR will not be in the certificate:
+                        <ul class="ml-6" style="list-style: disc;">
+                            @foreach (var item in _csr.Ignored)
+                            {
+                                <li style="overflow-wrap: anywhere;">@item</li>
+                            }
+                        </ul>
+                    </MudAlert>
+                }
+                <MudAlert Severity="Severity.Info" Class="my-3">
+                    The names below were filled in from the CSR. Whoever made it chose them, so check that they are right
+                    before you sign.
+                </MudAlert>
+
+                <MudTextField @bind-Value="@ViewModel.Name" Label="Name" Required="true" RequiredError="Please enter a name"
+                    HelperText="What the certificate is called in Notary"
+                    Validation="@(new Func<string, IEnumerable<string>>(CertificateFormRules.ValidateName))" />
+                <MudTextField @bind-Value="@ViewModel.Subject.CommonName" Label="Common Name" Required="true"
+                    RequiredError="Certificates require a common name" HelperText="Up to 64 characters"
+                    Validation="@(new Func<string, IEnumerable<string>>(CertificateFormRules.ValidateCommonName))" />
+                <MudTextField @bind-Value="@ViewModel.Subject.Country" Label="Country" HelperText="Two letters, e.g. US" />
+                <MudTextField @bind-Value="@ViewModel.Subject.StateProvince" Label="State" />
+                <MudTextField @bind-Value="@ViewModel.Subject.Locale" Label="Locale" />
+                <MudTextField @bind-Value="@ViewModel.Subject.Organization" Label="Organization" />
+                <MudTextField @bind-Value="@ViewModel.Subject.OrganizationalUnit" Label="Org Unit" />
+                <MudDivider Class="my-3" />
+                <AlternativeNameList Names="ViewModel.SubjectAlternativeNames" />
+                <MudDivider Class="my-3" />
+                <ValidityField ViewModel="ViewModel" />
+                <MudDivider Class="my-3" />
+                <LeafUsageFields ViewModel="ViewModel" KeyUsageMissing="KeyUsageMissing" />
+                <MudDivider Class="my-3" />
+                <YubiKeyAttestationFields @ref="_attestation" Csr="_csrBytes" KeyAlgorithm="_csr.Key.Algorithm" />
+                <div class="d-flex mt-4">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="ml-auto"
+                        Disabled="@(_isLoading || _keyProblem != null)" OnClick="OnSubmitAsync">Submit</MudButton>
+                </div>
+            </MudForm>
+        }
+    }
+</MudContainer>
