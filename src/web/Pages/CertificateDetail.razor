@@ -47,6 +47,23 @@ else if (Model.Subject != null)
         </AuthorizeView>
     </MudToolBar>
 </MudPaper>
+    @if (Model.IsStoredKeyMissing)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mt-4">This certificate's private key should be in Notary's storage but was not found, so it cannot be used or downloaded here.</MudAlert>
+    }
+    else if (Model.Attestation != null)
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-4">This certificate's private key was generated on the YubiKey described below.</MudAlert>
+        <MudText Typo="Typo.h6" Class="mt-6">YubiKey</MudText>
+        <MudPaper Class="mt-2 pa-3">
+            <YubiKeyDetails Attestation="Model.Attestation.YubiKey" VerifiedAt="Model.Attestation.VerifiedAt"
+                KeyAlgorithm="@(Model.KeyAlgorithm ?? Algorithm.EllipticCurve)" />
+        </MudPaper>
+    }
+    else if (!Model.HasStoredKey)
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-4">This certificate's private key is held outside Notary, for example on a smart card or security key.</MudAlert>
+    }
     <MudGrid Class="mt-6">
         <MudItem xs="@(Model.IsCaCertificate ? 12 : 6)" md="6" Class="d-flex flex-column">
             <MudText Typo="Typo.h6">@(Model.IsCaCertificate ? "Info" : "Status")</MudText>

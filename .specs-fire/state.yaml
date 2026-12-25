@@ -857,6 +857,80 @@ intents:
         run_id: run-dependabot-security-alert-95cd80-001
         completed_at: 2026-11-14T16:40:12.745Z
     completed_at: 2026-11-14T16:40:12.768Z
+  - id: csr-certificate-issuance
+    title: Issue certificates from a CSR for hardware-held keys
+    status: in_progress
+    work_items:
+      - id: upn-san-encoding
+        title: Encode UPN alternative names correctly
+        status: completed
+        complexity: medium
+        mode: confirm
+        depends_on: []
+        run_id: run-physical-device-auth-pki-a8eb60-001
+        completed_at: 2026-12-23T00:52:33.823Z
+      - id: csr-parsing
+        title: Parse and validate a CSR
+        status: completed
+        complexity: medium
+        mode: confirm
+        depends_on:
+          - upn-san-encoding
+        run_id: run-physical-device-auth-pki-a8eb60-002
+        completed_at: 2026-12-23T01:09:58.662Z
+      - id: certificates-without-stored-key
+        title: Support certificates with no stored private key
+        status: completed
+        complexity: medium
+        mode: confirm
+        depends_on: []
+        run_id: run-physical-device-auth-pki-a8eb60-003
+        completed_at: 2026-12-23T16:58:52.533Z
+      - id: csr-issuance-service
+        title: Issue a certificate from a CSR
+        status: completed
+        complexity: high
+        mode: validate
+        depends_on:
+          - csr-parsing
+          - certificates-without-stored-key
+        run_id: run-physical-device-auth-pki-a8eb60-004
+        completed_at: 2026-12-23T17:16:02.290Z
+      - id: sign-csr-page
+        title: Sign a CSR page
+        status: completed
+        complexity: medium
+        mode: confirm
+        depends_on:
+          - csr-issuance-service
+        run_id: run-physical-device-auth-pki-a8eb60-005
+        completed_at: 2026-12-23T18:03:03.674Z
+      - id: yubikey-attestation-verifier
+        title: Verify YubiKey attestation
+        status: completed
+        complexity: high
+        mode: validate
+        depends_on:
+          - csr-parsing
+        run_id: run-physical-device-auth-pki-a8eb60-006
+        completed_at: 2026-12-23T18:59:00.396Z
+      - id: attestation-in-csr-issuance
+        title: Use attestation when signing a CSR
+        status: completed
+        complexity: medium
+        mode: confirm
+        depends_on:
+          - sign-csr-page
+          - yubikey-attestation-verifier
+        run_id: run-physical-device-auth-pki-a8eb60-007
+        completed_at: 2026-12-23T19:32:19.039Z
+      - id: yubikey-enrollment-guide
+        title: YubiKey enrollment guide and UAT
+        status: pending
+        complexity: low
+        mode: autopilot
+        depends_on:
+          - attestation-in-csr-issuance
 runs:
   active: []
   completed:
@@ -1402,3 +1476,59 @@ runs:
           mode: autopilot
       started: 2026-11-14T16:37:47.158Z
       completed: 2026-11-14T16:40:12.745Z
+    - id: run-physical-device-auth-pki-a8eb60-001
+      scope: single
+      work_items:
+        - id: upn-san-encoding
+          intent: csr-certificate-issuance
+          mode: confirm
+      started: 2026-12-23T00:39:41.808Z
+      completed: 2026-12-23T00:52:33.823Z
+    - id: run-physical-device-auth-pki-a8eb60-002
+      scope: single
+      work_items:
+        - id: csr-parsing
+          intent: csr-certificate-issuance
+          mode: confirm
+      started: 2026-12-23T01:03:02.476Z
+      completed: 2026-12-23T01:09:58.662Z
+    - id: run-physical-device-auth-pki-a8eb60-003
+      scope: single
+      work_items:
+        - id: certificates-without-stored-key
+          intent: csr-certificate-issuance
+          mode: confirm
+      started: 2026-12-23T16:55:20.281Z
+      completed: 2026-12-23T16:58:52.533Z
+    - id: run-physical-device-auth-pki-a8eb60-004
+      scope: single
+      work_items:
+        - id: csr-issuance-service
+          intent: csr-certificate-issuance
+          mode: validate
+      started: 2026-12-23T17:06:08.539Z
+      completed: 2026-12-23T17:16:02.290Z
+    - id: run-physical-device-auth-pki-a8eb60-005
+      scope: single
+      work_items:
+        - id: sign-csr-page
+          intent: csr-certificate-issuance
+          mode: confirm
+      started: 2026-12-23T17:26:11.878Z
+      completed: 2026-12-23T18:03:03.674Z
+    - id: run-physical-device-auth-pki-a8eb60-006
+      scope: single
+      work_items:
+        - id: yubikey-attestation-verifier
+          intent: csr-certificate-issuance
+          mode: validate
+      started: 2026-12-23T18:50:43.841Z
+      completed: 2026-12-23T18:59:00.396Z
+    - id: run-physical-device-auth-pki-a8eb60-007
+      scope: single
+      work_items:
+        - id: attestation-in-csr-issuance
+          intent: csr-certificate-issuance
+          mode: confirm
+      started: 2026-12-23T19:25:53.104Z
+      completed: 2026-12-23T19:32:19.039Z

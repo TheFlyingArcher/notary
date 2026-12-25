@@ -1,0 +1,13 @@
+@using Notary.Validity
+@using Notary.Web.ViewModels
+
+<MudSelect T="ValidityPeriod" @bind-Value="@ViewModel.SelectedPeriod" Label="Expiration" Required="true"
+    RequiredError="Select a validity period" ToStringFunc="@(p => p?.Format())"
+    HelperText="@HelperText" Disabled="@(!AnyAllowed)">
+    @foreach (var option in ViewModel.ValidityOptions)
+    {
+        <MudSelectItem T="ValidityPeriod" Value="@option.Period" Disabled="@(!option.IsAllowed)">
+            @option.Label@(option.IsRecommended ? " (recommended)" : string.Empty)@(option.IsAllowed ? string.Empty : $" - {option.DisabledReason}")
+        </MudSelectItem>
+    }
+</MudSelect>

@@ -72,13 +72,15 @@ public class CertificateDownloadCatalogTest
     [Test]
     public void ForCertificate_ALeaf_GetsEveryOption()
     {
-        Assert.That(CertificateDownloadCatalog.ForCertificate(false), Is.EqualTo(CertificateDownloadCatalog.All));
+        Assert.That(CertificateDownloadCatalog.ForCertificate(false, true), Is.EqualTo(CertificateDownloadCatalog.All));
     }
 
-    [Test]
-    public void ForCertificate_ACa_GetsNoOptionThatContainsAPrivateKey()
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    public void ForCertificate_ACaOrAKeyHeldElsewhere_GetsNoOptionThatContainsAPrivateKey(bool isCa, bool hasStoredKey)
     {
-        var options = CertificateDownloadCatalog.ForCertificate(true);
+        var options = CertificateDownloadCatalog.ForCertificate(isCa, hasStoredKey);
 
         Assert.Multiple(() =>
         {

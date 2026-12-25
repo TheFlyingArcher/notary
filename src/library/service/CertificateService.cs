@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
 
@@ -40,13 +41,17 @@ namespace Notary.Service
             IAsymmetricKeyService keyService,
             ICertificateRepository repository,
             ICertificateAuthorityRepository certificateAuthorityRepository,
+            IRevocationRepository revocationRepository,
             ICrlBaseUrlProvider crlBaseUrlProvider,
+            IYubiKeyAttestationVerifier attestationVerifier,
             ILog log) : base(repository, log)
         {
             Configuration = config;
             KeyService = keyService;
             CertificateAuthorityRepository = certificateAuthorityRepository;
+            RevocationRepository = revocationRepository;
             CrlBaseUrlProvider = crlBaseUrlProvider;
+            AttestationVerifier = attestationVerifier;
         }
 
         [NotaryAuthorize(NotaryOperation.CertificateList)]
@@ -87,16 +92,21 @@ namespace Notary.Service
                 if (!keyUsageCheck.IsSuccess)
                     return Result<Certificate>.Fail(keyUsageCheck.Status, keyUsageCheck.Error);
 
-                string crlEndpoint = null;
-                BigInteger issuerSn = null;
-                AsymmetricCipherKeyPair issuerKeyPair = null;
-                Certificate parentCert = null;
+                var namesCheck = CheckAlternativeNames(request.SubjectAlternativeNames);
+                if (!namesCheck.IsSuccess)
+                    return Result<Certificate>.Fail(namesCheck.Status, namesCheck.Error);
+
+                IssuerContext issuer = null;
 
                 if (!string.IsNullOrEmpty(request.ParentCertificateSlug))
                 {
-                    parentCert = await GetAsync(request.ParentCertificateSlug);
+                    var parentCert = await GetAsync(request.ParentCertificateSlug);
                     if (parentCert == null)
                         throw new InvalidOperationException("Given certificate was not found");
+
+                    var statusCheck = await CheckIssuerStatusAsync(parentCert);
+                    if (!statusCheck.IsSuccess)
+                        return Result<Certificate>.Fail(statusCheck.Status, statusCheck.Error);
 
                     var validity = ValidityPolicy.CheckWithinIssuer(request.NotBefore, request.NotAfter, parentCert.NotBefore, parentCert.NotAfter);
                     if (!validity.IsSuccess)
@@ -119,26 +129,14 @@ namespace Notary.Service
                         }
                     }
 
-                    var cert = GetX509FromPem(parentCert.Data);
-                    issuerKeyPair = await KeyService.GetKeyPairAsync(parentCert.KeySlug);
-                    if (issuerKeyPair == null)
-                        return Result<Certificate>.Fail(ResultStatus.NotFound, "The issuing certificate's key was not found.");
+                    // Checked before a key is generated or anything saved
+                    var issuerResult = await GetIssuerAsync(parentCert, new KeySpec(request.KeyAlgorithm, request.Curve, request.KeySize));
+                    if (!issuerResult.IsSuccess)
+                        return Result<Certificate>.Fail(issuerResult.Status, issuerResult.Error);
 
-                    // Nothing may be weaker than the CA that issues it; checked before a key is generated or anything saved
-                    var issuerSpec = KeySpecs.FromKey(issuerKeyPair.Public);
-                    if (!issuerSpec.IsSuccess)
-                        return Result<Certificate>.Fail(issuerSpec.Status, issuerSpec.Error);
-
-                    var strengthCheck = KeyStrength.CheckNotWeaker(
-                        issuerSpec.Value,
-                        new KeySpec(request.KeyAlgorithm, request.Curve, request.KeySize));
-                    if (!strengthCheck.IsSuccess)
-                        return Result<Certificate>.Fail(strengthCheck.Status, strengthCheck.Error);
-
-                    issuerSn = cert.SerialNumber;
-                    crlEndpoint = BuildCrlEndpoint(parentCert.Slug);
+                    issuer = issuerResult.Value;
                 }
-                var random = GetSecureRandom();
+
                 var newKey = new AsymmetricKey
                 {
                     Active = true,
@@ -153,62 +151,7 @@ namespace Notary.Service
                 };
 
                 var certificateKeyPair = await GenerateKeyPair(newKey);
-                var serialNumber = GenerateSerialNumber(random);
-                var subject = ToX509Name(request.Subject);
-                var keyUsages = new List<DerObjectIdentifier>();
-
-                foreach (var ku in request.ExtendedKeyUsages)
-                {
-                    var id = new DerObjectIdentifier(ku);
-                    keyUsages.Add(id);
-                }
-
-                int certKeyUsages = 0;
-                foreach (var usages in request.CertificateKeyUsageFlags)
-                {
-                    certKeyUsages |= usages;
-                }
-
-                //Generate the certificate
-                var generatedCertificate = GenerateCertificate(
-                    request.SubjectAlternativeNames,
-                    random,
-                    subject,
-                    certificateKeyPair,
-                    serialNumber,
-                    parentCert == null ? subject : ToX509Name(parentCert.Subject),
-                    request.NotAfter,
-                    parentCert == null ? certificateKeyPair : issuerKeyPair,
-                    issuerSn,
-                    request.IsCaCertificate,
-                    request.PathLengthConstraint,
-                    crlEndpoint,
-                    certKeyUsages,
-                    keyUsages.ToArray()
-                );
-
-                var thumbprint = GetThumbprint(generatedCertificate);
-
-                var certificate = new Certificate
-                {
-                    Active = true,
-                    Created = DateTime.UtcNow,
-                    CreatedBySlug = request.RequestedBySlug,
-                    Data = await ConvertX509ToPemAsync(generatedCertificate),
-                    IsCaCertificate = request.IsCaCertificate,
-                    Issuer = parentCert == null ? request.Subject : parentCert.Subject,
-                    IssuingSlug = request.ParentCertificateSlug,
-                    ExtendedKeyUsages = [.. request.ExtendedKeyUsages],
-                    KeySlug = newKey.Slug,
-                    Name = request.Name,
-                    NotAfter = request.NotAfter,
-                    NotBefore = request.NotBefore,
-                    SerialNumber = generatedCertificate.SerialNumber.ToString(16),
-                    Subject = request.Subject,
-                    SignatureAlgorithm = generatedCertificate.SigAlgName,
-                    SubjectAlternativeNames = request.SubjectAlternativeNames,
-                    Thumbprint = thumbprint
-                };
+                var certificate = await BuildCertificateAsync(request, certificateKeyPair.Public, issuer, certificateKeyPair, newKey.Slug);
 
                 await SaveAsync(certificate, request.RequestedBySlug);
 
@@ -218,6 +161,340 @@ namespace Notary.Service
             {
                 throw ex.IfNotLoggedThenLog(Logger);
             }
+        }
+
+        [NotaryAuthorize(NotaryOperation.CertificateCreate)]
+        public Result<CsrDetails> ReadCsr(byte[] csr) => CsrParser.Parse(csr);
+
+        [NotaryAuthorize(NotaryOperation.CertificateCreate)]
+        public Result<YubiKeyAttestation> CheckAttestation(byte[] csr, YubiKeyAttestationFiles attestation)
+        {
+            ArgumentNullException.ThrowIfNull(attestation);
+
+            var details = CsrParser.Parse(csr);
+
+            return details.IsSuccess
+                ? AttestationVerifier.Verify(attestation.Attestation, attestation.Device, details.Value.PublicKey)
+                : Result<YubiKeyAttestation>.Fail(details.Status, details.Error);
+        }
+
+        [NotaryAuthorize(NotaryOperation.CertificateCreate)]
+        public async Task<Result<Certificate>> IssueFromCsrAsync(CsrIssueRequest request, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            try
+            {
+                // Read again here, whatever was shown to the user
+                var csr = CsrParser.Parse(request.Csr);
+                if (!csr.IsSuccess)
+                    return Result<Certificate>.Fail(csr.Status, csr.Error);
+
+                CertificateAttestation attestation = null;
+                if (request.Attestation is not null)
+                {
+                    // Checked here even if the user was shown a result, because nothing proves that it was for these files
+                    var yubiKey = AttestationVerifier.Verify(request.Attestation.Attestation, request.Attestation.Device, csr.Value.PublicKey);
+                    if (!yubiKey.IsSuccess)
+                        return Result<Certificate>.Fail(yubiKey.Status, yubiKey.Error);
+
+                    attestation = new CertificateAttestation(yubiKey.Value, DateTime.UtcNow);
+                }
+
+                if (string.IsNullOrWhiteSpace(request.Name))
+                    return Result<Certificate>.Fail(ResultStatus.Invalid, "The certificate needs a name.");
+
+                if (request.Subject is null)
+                    return Result<Certificate>.Fail(ResultStatus.Invalid, "The certificate needs a subject.");
+
+                var subjectCheck = request.Subject.Check();
+                if (!subjectCheck.IsSuccess)
+                    return Result<Certificate>.Fail(subjectCheck.Status, subjectCheck.Error);
+
+                var namesCheck = CheckAlternativeNames(request.SubjectAlternativeNames);
+                if (!namesCheck.IsSuccess)
+                    return Result<Certificate>.Fail(namesCheck.Status, namesCheck.Error);
+
+                var ca = string.IsNullOrEmpty(request.CaSlug) ? null : await CertificateAuthorityRepository.GetAsync(request.CaSlug);
+                var caCertificate = ca == null ? null : await GetAsync(ca.CertificateSlug);
+                if (caCertificate == null)
+                    return Result<Certificate>.Fail(ResultStatus.NotFound, "The issuing certificate authority was not found.");
+
+                var profile = CaProfileCatalog.Resolve(ca);
+                if (!ca.IsIssuer || !profile.IssuesLeafCertificates)
+                    return Result<Certificate>.Fail(ResultStatus.Invalid, $"The CA '{ca.Name}' does not issue end-entity certificates.");
+
+                var statusCheck = await CheckIssuerStatusAsync(caCertificate);
+                if (!statusCheck.IsSuccess)
+                    return Result<Certificate>.Fail(statusCheck.Status, statusCheck.Error);
+
+                var notBefore = DateTime.UtcNow;
+                var validity = ValidityPolicy.CheckWithinIssuer(notBefore, request.NotAfter, caCertificate.NotBefore, caCertificate.NotAfter);
+                if (!validity.IsSuccess)
+                    return Result<Certificate>.Fail(validity.Status, validity.Error);
+
+                var usages = ResolveCsrUsages(profile, csr.Value.Key.Algorithm, request);
+                if (!usages.IsSuccess)
+                    return Result<Certificate>.Fail(usages.Status, usages.Error);
+
+                var issuer = await GetIssuerAsync(caCertificate, csr.Value.Key);
+                if (!issuer.IsSuccess)
+                    return Result<Certificate>.Fail(issuer.Status, issuer.Error);
+
+                var publicKey = PublicKeyFactory.CreateKey(csr.Value.PublicKey);
+                var keyCheck = await CheckKeyMayBeCertifiedAsync(publicKey, cancellationToken);
+                if (!keyCheck.IsSuccess)
+                    return Result<Certificate>.Fail(keyCheck.Status, keyCheck.Error);
+
+                var certificate = await BuildCertificateAsync(
+                    new CertificateRequest
+                    {
+                        CertificateKeyUsageFlags = [.. usages.Value.KeyUsages.Select(u => (int)u)],
+                        ExtendedKeyUsages = usages.Value.ExtendedKeyUsages,
+                        IsCaCertificate = false,
+                        Name = request.Name,
+                        NotAfter = request.NotAfter,
+                        NotBefore = notBefore,
+                        ParentCertificateSlug = caCertificate.Slug,
+                        RequestedBySlug = request.RequestedBySlug,
+                        Subject = request.Subject,
+                        SubjectAlternativeNames = [.. request.SubjectAlternativeNames ?? []]
+                    },
+                    publicKey,
+                    issuer.Value,
+                    null,
+                    null);
+
+                // The whole point of a CSR: never save a certificate for any other key
+                var issuedKey = SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(GetX509FromPem(certificate.Data).GetPublicKey());
+                if (!issuedKey.GetDerEncoded().AsSpan().SequenceEqual(csr.Value.PublicKey))
+                    throw new InvalidOperationException("The issued certificate does not hold the public key of the certificate signing request.");
+
+                certificate.Attestation = attestation;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                await SaveAsync(certificate, request.RequestedBySlug);
+
+                return Result<Certificate>.Ok(certificate);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw ex.IfNotLoggedThenLog(Logger);
+            }
+        }
+
+        [NotaryAuthorize(NotaryOperation.CertificateGet)]
+        public async Task<Result> CheckIssuerAsync(string certificateSlug)
+        {
+            var certificate = await GetAsync(certificateSlug);
+
+            return certificate == null
+                ? Result.Fail(ResultStatus.NotFound, "The issuing certificate authority's certificate was not found.")
+                : await CheckIssuerStatusAsync(certificate);
+        }
+
+        private static Result CheckAlternativeNames(IEnumerable<SubjectAlternativeName> names)
+        {
+            foreach (var name in names ?? [])
+            {
+                var nameCheck = AlternativeNames.Check(name);
+                if (!nameCheck.IsSuccess)
+                    return nameCheck;
+            }
+
+            return Result.Ok();
+        }
+
+        private sealed record LeafUsages(IReadOnlyList<CertificateKeyUsage> KeyUsages, IReadOnlyList<string> ExtendedKeyUsages);
+
+        /// <summary>
+        /// Decide the usages of a certificate issued from a CSR: a CA with a purpose sets them, any other CA leaves them
+        /// to the caller within its limits
+        /// </summary>
+        private static Result<LeafUsages> ResolveCsrUsages(CaProfile profile, Algorithm keyAlgorithm, CsrIssueRequest request)
+        {
+            CertificateKeyUsage[] keyUsages = [.. (request.KeyUsages ?? []).Distinct()];
+            string[] extendedKeyUsages = [.. (request.ExtendedKeyUsages ?? []).Distinct()];
+
+            if (profile.LocksLeafUsages)
+            {
+                return keyUsages.Length > 0 || extendedKeyUsages.Length > 0
+                    ? Result<LeafUsages>.Fail(ResultStatus.Invalid, $"The {profile.DisplayName} CA sets the usages of its certificates, so they cannot be chosen.")
+                    : Result<LeafUsages>.Ok(new LeafUsages(profile.GetLeafKeyUsages(keyAlgorithm), profile.LeafExtendedKeyUsages));
+            }
+
+            // An empty Key Usage extension is invalid (RFC 5280)
+            if (keyUsages.Length == 0)
+                return Result<LeafUsages>.Fail(ResultStatus.Invalid, "Choose at least one key usage.");
+
+            if (keyUsages.Any(u => u is CertificateKeyUsage.KeyCertSign or CertificateKeyUsage.CrlSign))
+                return Result<LeafUsages>.Fail(ResultStatus.Invalid, "Only a certificate authority may sign certificates or CRLs.");
+
+            var leafCheck = CaProfileCatalog.CheckLeaf(profile, keyAlgorithm, keyUsages, extendedKeyUsages);
+
+            return leafCheck.IsSuccess
+                ? Result<LeafUsages>.Ok(new LeafUsages(keyUsages, extendedKeyUsages))
+                : Result<LeafUsages>.Fail(leafCheck.Status, leafCheck.Error);
+        }
+
+        /// <summary>
+        /// Check that a CA certificate, and every CA certificate above it, is in force. The whole chain is checked
+        /// because putting a CA on hold does not mark what it issued.
+        /// </summary>
+        private async Task<Result> CheckIssuerStatusAsync(Certificate issuer)
+        {
+            var now = DateTime.UtcNow;
+            var visited = new HashSet<string>();
+
+            for (var current = issuer; ;)
+            {
+                if (!visited.Add(current.Slug))
+                    return Result.Fail(ResultStatus.Invalid, $"The chain of the issuing CA '{issuer.Name}' loops back on itself.");
+
+                if (!current.IsCaCertificate)
+                    return Result.Fail(ResultStatus.Invalid, $"'{current.Name}' is not a certificate authority, so it cannot issue certificates.");
+
+                if (current.RevocationDate.HasValue)
+                    return Result.Fail(ResultStatus.Invalid, $"The CA '{current.Name}' is revoked or on hold, so nothing can be issued under it.");
+
+                if (current.NotAfter <= now)
+                    return Result.Fail(ResultStatus.Invalid, $"The CA '{current.Name}' has expired, so nothing can be issued under it.");
+
+                if (current.NotBefore > now)
+                    return Result.Fail(ResultStatus.Invalid, $"The CA '{current.Name}' is not valid until {current.NotBefore:yyyy-MM-dd}, so nothing can be issued under it yet.");
+
+                if (string.IsNullOrEmpty(current.IssuingSlug))
+                    return Result.Ok();
+
+                var parent = await GetAsync(current.IssuingSlug);
+                if (parent == null)
+                    return Result.Fail(ResultStatus.NotFound, $"The CA that issued '{current.Name}' was not found, so its status cannot be checked.");
+
+                current = parent;
+            }
+        }
+
+        /// <summary>
+        /// What signing with a CA needs
+        /// </summary>
+        private sealed record IssuerContext(Certificate Certificate, X509Name Name, AsymmetricCipherKeyPair KeyPair, string CrlEndpoint);
+
+        /// <summary>
+        /// Load a CA's signing key, refusing a subject key weaker than it
+        /// </summary>
+        private async Task<Result<IssuerContext>> GetIssuerAsync(Certificate certificate, KeySpec subjectKey)
+        {
+            var keyPair = await KeyService.GetKeyPairAsync(certificate.KeySlug);
+            if (keyPair == null)
+                return Result<IssuerContext>.Fail(ResultStatus.NotFound, "The issuing certificate's key was not found.");
+
+            // Nothing may be weaker than the CA that issues it
+            var issuerSpec = KeySpecs.FromKey(keyPair.Public);
+            if (!issuerSpec.IsSuccess)
+                return Result<IssuerContext>.Fail(issuerSpec.Status, issuerSpec.Error);
+
+            var strengthCheck = KeyStrength.CheckNotWeaker(issuerSpec.Value, subjectKey);
+            if (!strengthCheck.IsSuccess)
+                return Result<IssuerContext>.Fail(strengthCheck.Status, strengthCheck.Error);
+
+            // Chains match on the name in the issuer's certificate, so copy it rather than rebuild it from the record
+            var name = GetX509FromPem(certificate.Data).SubjectDN;
+
+            return Result<IssuerContext>.Ok(new IssuerContext(certificate, name, keyPair, BuildCrlEndpoint(certificate.Slug)));
+        }
+
+        /// <summary>
+        /// Check that a key from outside Notary is neither a CA's key nor one that was reported compromised. Any other
+        /// key that already has a certificate may have another, as when one is renewed.
+        /// </summary>
+        private async Task<Result> CheckKeyMayBeCertifiedAsync(AsymmetricKeyParameter publicKey, CancellationToken cancellationToken)
+        {
+            foreach (var certificate in await GetAllAsync())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                AsymmetricKeyParameter existingKey;
+                try
+                {
+                    existingKey = GetX509FromPem(certificate.Data).GetPublicKey();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn($"The key of certificate {certificate.Slug} could not be read to compare it with a certificate signing request", ex);
+                    if (certificate.IsCaCertificate)
+                        return Result.Fail(ResultStatus.Failed, $"The certificate of the CA '{certificate.Name}' could not be read, so the request's key cannot be checked against it.");
+
+                    continue;
+                }
+
+                if (!PublicKeys.AreSame(existingKey, publicKey))
+                    continue;
+
+                if (certificate.IsCaCertificate)
+                    return Result.Fail(ResultStatus.Invalid, "The key in this request belongs to one of Notary's certificate authorities, so it cannot be used for another certificate.");
+
+                if (!certificate.RevocationDate.HasValue)
+                    continue;
+
+                var revocation = await RevocationRepository.GetActiveByCertificateAsync(certificate.Slug);
+                if (revocation is { Reason: RevocationReason.KeyCompromized })
+                    return Result.Fail(ResultStatus.Invalid, $"The key in this request was reported compromised when the certificate '{certificate.Name}' was revoked. Generate a new key.");
+            }
+
+            return Result.Ok();
+        }
+
+        /// <summary>
+        /// Sign a certificate and describe it for storage; it is not saved
+        /// </summary>
+        /// <param name="request">The contents of the certificate, already checked</param>
+        /// <param name="publicKey">The key to certify</param>
+        /// <param name="issuer">The issuing CA, or null for a self-signed certificate</param>
+        /// <param name="selfSigningKeyPair">The key that signs a self-signed certificate; not used when there is an issuer</param>
+        /// <param name="keySlug">The slug of the stored private key, or null when it is held outside Notary</param>
+        private async Task<Certificate> BuildCertificateAsync(
+            CertificateRequest request,
+            AsymmetricKeyParameter publicKey,
+            IssuerContext issuer,
+            AsymmetricCipherKeyPair selfSigningKeyPair,
+            string keySlug)
+        {
+            var random = GetSecureRandom();
+            var subject = ToX509Name(request.Subject);
+            var generatedCertificate = GenerateCertificate(
+                request.SubjectAlternativeNames,
+                subject,
+                publicKey,
+                GenerateSerialNumber(random),
+                issuer?.Name ?? subject,
+                request.NotAfter,
+                issuer?.KeyPair ?? selfSigningKeyPair,
+                request.IsCaCertificate,
+                request.PathLengthConstraint,
+                issuer?.CrlEndpoint,
+                request.CertificateKeyUsageFlags.Aggregate(0, (all, flag) => all | flag),
+                [.. request.ExtendedKeyUsages.Select(oid => new DerObjectIdentifier(oid))]);
+
+            return new Certificate
+            {
+                Active = true,
+                Created = DateTime.UtcNow,
+                CreatedBySlug = request.RequestedBySlug,
+                Data = await ConvertX509ToPemAsync(generatedCertificate),
+                IsCaCertificate = request.IsCaCertificate,
+                Issuer = issuer == null ? request.Subject : issuer.Certificate.Subject,
+                IssuingSlug = request.ParentCertificateSlug,
+                ExtendedKeyUsages = [.. request.ExtendedKeyUsages],
+                KeySlug = keySlug,
+                Name = request.Name,
+                NotAfter = request.NotAfter,
+                NotBefore = request.NotBefore,
+                SerialNumber = generatedCertificate.SerialNumber.ToString(16),
+                Subject = request.Subject,
+                SignatureAlgorithm = generatedCertificate.SigAlgName,
+                SubjectAlternativeNames = request.SubjectAlternativeNames,
+                Thumbprint = GetThumbprint(generatedCertificate)
+            };
         }
 
         [NotaryAuthorize(NotaryOperation.CertificateDownload)]
@@ -276,6 +553,12 @@ namespace Notary.Service
         {
             if (string.IsNullOrEmpty(password))
                 throw new ArgumentException("A password is required to export a PKCS #12.", nameof(password));
+
+            if (!certificate.HasStoredKey)
+            {
+                throw new InvalidOperationException(
+                    $"The private key of certificate '{certificate.Slug}' is held outside Notary, so it cannot be exported. Download the certificate or its chain instead.");
+            }
 
             var keyPair = await KeyService.GetKeyPairAsync(certificate.KeySlug)
                 ?? throw new InvalidOperationException($"The private key of certificate '{certificate.Slug}' was not found.");
@@ -418,13 +701,13 @@ namespace Notary.Service
         /// Add the Subject Key Identifier.
         /// </summary>
         /// <param name="certificateGenerator"></param>
-        /// <param name="subjectKeyPair"></param>
+        /// <param name="subjectPublicKey"></param>
         private void AddSubjectKeyIdentifier(X509V3CertificateGenerator certificateGenerator,
-                                                    AsymmetricCipherKeyPair subjectKeyPair)
+                                                    AsymmetricKeyParameter subjectPublicKey)
         {
             var subjectKeyIdentifierExtension =
                 new SubjectKeyIdentifier(
-                    SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(subjectKeyPair.Public));
+                    SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(subjectPublicKey));
             certificateGenerator.AddExtension(
                 X509Extensions.SubjectKeyIdentifier.Id, false, subjectKeyIdentifierExtension);
         }
@@ -453,8 +736,7 @@ namespace Notary.Service
                         generalName = GeneralName.IPAddress;
                         break;
                     case SanKind.UserPrincipal:
-                        generalName = GeneralName.DirectoryName;
-                        break;
+                        return CreateUserPrincipalName(n.Name);
                     case SanKind.Uri:
                         generalName = GeneralName.UniformResourceIdentifier;
                         break;
@@ -468,6 +750,16 @@ namespace Notary.Service
             certificateGenerator.AddExtension(X509Extensions.SubjectAlternativeName, false, sanExtension);
         }
 
+        // X.509 has no name type for a UPN, so it travels as an otherName: the UPN OID and an explicitly tagged UTF8String
+        private static GeneralName CreateUserPrincipalName(string upn)
+        {
+            var otherName = new DerSequence(
+                new DerObjectIdentifier(UserPrincipalName.Oid),
+                new DerTaggedObject(true, 0, new DerUtf8String(upn)));
+
+            return new GeneralName(GeneralName.OtherName, otherName);
+        }
+
         /// <summary>
         /// Build the certificate name from its attributes. This avoids writing the name as text and parsing it back,
         /// which can alter values that contain punctuation.
@@ -478,12 +770,15 @@ namespace Notary.Service
 
             return new X509Name(
                 attributes.Select(a => new DerObjectIdentifier(a.Oid)).ToList(),
-                attributes.Select(a => a.Value).ToList());
+                attributes.Select(a => EscapeForX509Name(a.Value)).ToList());
         }
 
-        private X509Certificate GenerateCertificate(List<SubjectAlternativeName> sanList, SecureRandom random,
-            X509Name subject, AsymmetricCipherKeyPair subjectKeyPair, BigInteger subjectSn, X509Name issuer, DateTime notAfter,
-            AsymmetricCipherKeyPair issuerKeyPair, BigInteger issuerSn, bool isCA, int? pathLengthConstraint, string crlEndpoint,
+        // X509Name reads a leading # as hexadecimal and drops a leading backslash, so either needs a backslash before it
+        private static string EscapeForX509Name(string value) => value[0] is '#' or '\\' ? "\\" + value : value;
+
+        private X509Certificate GenerateCertificate(List<SubjectAlternativeName> sanList,
+            X509Name subject, AsymmetricKeyParameter subjectPublicKey, BigInteger subjectSn, X509Name issuer, DateTime notAfter,
+            AsymmetricCipherKeyPair issuerKeyPair, bool isCA, int? pathLengthConstraint, string crlEndpoint,
             int certificateKeyUsageFlags, IEnumerable<DerObjectIdentifier> usages)
         {
             var certGen = new X509V3CertificateGenerator();
@@ -492,7 +787,7 @@ namespace Notary.Service
             var signatureFactory = new Asn1SignatureFactory(
                 SignatureAlgorithms.ForIssuerKey(issuerKeyPair.Private), issuerKeyPair.Private);
 
-            certGen.SetPublicKey(subjectKeyPair.Public);
+            certGen.SetPublicKey(subjectPublicKey);
             certGen.SetSerialNumber(subjectSn);
             certGen.SetSubjectDN(subject);
             certGen.SetIssuerDN(issuer);
@@ -500,7 +795,7 @@ namespace Notary.Service
             certGen.SetNotAfter(notAfter);
 
             AddAuthorityKeyIdentifier(certGen, issuerKeyPair);
-            AddSubjectKeyIdentifier(certGen, subjectKeyPair);
+            AddSubjectKeyIdentifier(certGen, subjectPublicKey);
             AddBasicConstraints(certGen, isCA, pathLengthConstraint);
 
             // RFC 5280 requires at least one bit when the extension is present; an empty one is rejected by OpenSSL 3.x
@@ -555,6 +850,10 @@ namespace Notary.Service
 
         protected ICertificateAuthorityRepository CertificateAuthorityRepository { get; }
 
+        protected IRevocationRepository RevocationRepository { get; }
+
         protected ICrlBaseUrlProvider CrlBaseUrlProvider { get; }
+
+        protected IYubiKeyAttestationVerifier AttestationVerifier { get; }
     }
 }

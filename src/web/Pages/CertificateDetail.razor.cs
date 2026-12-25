@@ -8,6 +8,7 @@ using MudBlazor;
 using Notary.Contract;
 using Notary.Interface.Service;
 using Notary.Loading;
+using Notary.Security;
 using Notary.Web.Shared;
 using Notary.Web.ViewModels;
 
@@ -44,7 +45,6 @@ public partial class CertificateDetail : ComponentBase
     private async Task LoadAsync()
     {
         Certificate? c = null;
-        AsymmetricKey? key = null;
         Revocation? rc = null;
 
         c = await CertificateService.GetAsync(Slug);
@@ -55,13 +55,7 @@ public partial class CertificateDetail : ComponentBase
             return;
         }
 
-        key = await KeyService.GetAsync(c.KeySlug);
-        if (key == null)
-        {
-            NotFound = true;
-            IsLoading = false;
-            return;
-        }
+        await PopulateKeyAsync(c);
 
         if (c.RevocationDate.HasValue)
         {
@@ -69,17 +63,15 @@ public partial class CertificateDetail : ComponentBase
         }
 
         DateTime utcNow = DateTime.UtcNow;
-        Model.EllipticCurve = key.KeyCurve;
         var status = CertificateStatusCalculator.Get(c.NotAfter, c.RevocationDate, utcNow);
+        Model.Attestation = c.Attestation;
         Model.Expired = status == CertificateStatus.Expired;
         Model.Expiring = status == CertificateStatus.Expiring;
         Model.Issuer = c.Issuer;
-        Model.KeyAlgorithm = key.KeyAlgorithm;
         Model.Name = c.Name;
         Model.NotAfter = c.NotAfter;
         Model.NotBefore = c.NotBefore;
         Model.RevocationDate = c.RevocationDate;
-        Model.RsaKeyLength = key.KeyLength;
         Model.SerialNumber = c.SerialNumber;
         Model.SignatureAlgorithm = c.SignatureAlgorithm;
         Model.Subject = c.Subject;
@@ -110,6 +102,31 @@ public partial class CertificateDetail : ComponentBase
         IsLoading = false;
     }
 
+    private async Task PopulateKeyAsync(Certificate certificate)
+    {
+        Model.HasStoredKey = certificate.HasStoredKey;
+
+        var key = certificate.HasStoredKey ? await KeyService.GetAsync(certificate.KeySlug) : null;
+        if (key != null)
+        {
+            Model.KeyAlgorithm = key.KeyAlgorithm;
+            Model.EllipticCurve = key.KeyCurve;
+            Model.RsaKeyLength = key.KeyLength;
+            return;
+        }
+
+        Model.IsStoredKeyMissing = certificate.HasStoredKey;
+
+        // Without a key record, the certificate itself still says what kind of key it is for
+        var spec = CertificateKeyReader.Read(certificate.Data);
+        if (spec.IsSuccess)
+        {
+            Model.KeyAlgorithm = spec.Value.Algorithm;
+            Model.EllipticCurve = spec.Value.Curve;
+            Model.RsaKeyLength = spec.Value.Length;
+        }
+    }
+
     private async Task PopulateCaInfoAsync(string certificateSlug)
     {
         // The detail page is keyed by certificate slug, while purpose and parent live on the CA record
@@ -138,7 +155,8 @@ public partial class CertificateDetail : ComponentBase
                 cert.NotAfter,
                 CertificateStatusCalculator.Get(cert.NotAfter, cert.RevocationDate, utcNow),
                 cert.IsCaCertificate,
-                cert.RevocationDate.HasValue));
+                cert.RevocationDate.HasValue,
+                cert.HasStoredKey));
         }
     }
 
@@ -153,7 +171,8 @@ public partial class CertificateDetail : ComponentBase
         var parameters = new DialogParameters<DownloadCertificateDialog>
         {
             { d=> d.Slug, row.Slug },
-            { d=> d.IsCaCertificate, row.IsCaCertificate }
+            { d=> d.IsCaCertificate, row.IsCaCertificate },
+            { d=> d.HasStoredKey, row.HasStoredKey }
         };
         var dialog = await DlgService.ShowAsync<DownloadCertificateDialog>("Download Certificate", parameters);
         await dialog.Result;
@@ -193,7 +212,8 @@ public partial class CertificateDetail : ComponentBase
         var parameters = new DialogParameters<DownloadCertificateDialog>
         {
             { d=> d.Slug, Slug },
-            { d=> d.IsCaCertificate, Model.IsCaCertificate }
+            { d=> d.IsCaCertificate, Model.IsCaCertificate },
+            { d=> d.HasStoredKey, Model.HasStoredKey && !Model.IsStoredKeyMissing }
         };
         var dialog = await DlgService.ShowAsync<DownloadCertificateDialog>("Download Certificate", parameters);
         var result = await dialog.Result;

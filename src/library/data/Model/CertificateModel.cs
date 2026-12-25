@@ -12,6 +12,9 @@ namespace Notary.Data.Model
 
         }
 
+        [BsonElement("attestation"), BsonIgnoreIfNull]
+        public CertificateAttestationModel Attestation { get; set; }
+
         [BsonElement("cert_key_usages"), BsonRequired]
         public List<string> CertificateKeyUsage { get; set; }
 

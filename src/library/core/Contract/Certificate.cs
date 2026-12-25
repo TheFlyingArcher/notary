@@ -14,6 +14,12 @@ namespace Notary.Contract
 
         }
 
+        /// <summary>
+        /// Get or set the verified proof that the private key is on a YubiKey; null when none was supplied
+        /// </summary>
+        [JsonProperty("attestation", NullValueHandling = NullValueHandling.Ignore)]
+        public CertificateAttestation Attestation { get; set; }
+
         [JsonProperty("cert_key_usages", Required = Required.Always)]
         public List<string> CertificateKeyUsage { get; set; }
 
@@ -47,8 +53,17 @@ namespace Notary.Contract
         [JsonProperty("iss_slug", Required = Required.Always)]
         public string IssuingSlug { get; set; }
 
-        [JsonProperty("key_slug", Required = Required.Always)]
+        /// <summary>
+        /// Get or set the slug of the stored private key; empty when the key is held outside Notary, e.g. on a smart card
+        /// </summary>
+        [JsonProperty("key_slug", Required = Required.AllowNull)]
         public string KeySlug { get; set; }
+
+        /// <summary>
+        /// Get whether Notary is meant to hold this certificate's private key
+        /// </summary>
+        [JsonIgnore]
+        public bool HasStoredKey => !string.IsNullOrEmpty(KeySlug);
 
         [JsonProperty("name", Required = Required.Always)]
         public string Name { get; set; }

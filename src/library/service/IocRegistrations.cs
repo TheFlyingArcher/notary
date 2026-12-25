@@ -21,6 +21,11 @@ namespace Notary.Service
             builder.RegisterType<NotaryAuthorization>()
                 .InstancePerLifetimeScope();
 
+            // Holds no data and grants nothing, so it needs no authorization
+            builder.RegisterType<YubiKeyAttestationVerifier>()
+                .As<IYubiKeyAttestationVerifier>()
+                .SingleInstance();
+
             builder.RegisterType<AsymmetricKeyService>()
                 .As<IAsymmetricKeyService>()
                 .InstancePerLifetimeScope()

@@ -19,6 +19,10 @@
             {
                 <MudText Typo="Typo.caption" Class="mb-3">A certificate authority's private key never leaves Notary, so there is no private key bundle for it.</MudText>
             }
+            else if (!HasStoredKey)
+            {
+                <MudText Typo="Typo.caption" Class="mb-3">Notary does not hold this certificate's private key, so there is no private key bundle for it.</MudText>
+            }
             <MudDivider Class="mb-2" />
             <MudTextField @bind-Value="ViewModel.FileName" Label="File name (optional)" MaxLength="100"
                 HelperText="Leave blank to use the certificate name. The extension is added for you." />

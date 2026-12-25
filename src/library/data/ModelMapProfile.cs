@@ -1,3 +1,4 @@
+using System;
 using System.Text;
 
 using AutoMapper;
@@ -20,6 +21,23 @@ public class ModelMapProfile : Profile
         CreateMap<Address, AddressModel>().ReverseMap();
         CreateMap<DistinguishedName, DistinguishedNameModel>().ReverseMap();
         CreateMap<SubjectAlternativeName, SanModel>().ReverseMap();
+
+        // Written out because the records have no setters. Most certificates have no attestation
+        CreateMap<CertificateAttestation, CertificateAttestationModel>()
+            .ConvertUsing((a, _) => a == null ? null : new CertificateAttestationModel
+            {
+                Serial = a.YubiKey.Serial,
+                Firmware = a.YubiKey.Firmware.ToString(),
+                Slot = a.YubiKey.Slot,
+                PinPolicy = a.YubiKey.PinPolicy,
+                TouchPolicy = a.YubiKey.TouchPolicy,
+                FormFactor = a.YubiKey.FormFactor,
+                VerifiedAt = a.VerifiedAt
+            });
+        CreateMap<CertificateAttestationModel, CertificateAttestation>()
+            .ConvertUsing((m, _) => m == null ? null : new CertificateAttestation(
+                new YubiKeyAttestation(m.Serial, Version.Parse(m.Firmware), m.Slot, m.PinPolicy, m.TouchPolicy, m.FormFactor),
+                m.VerifiedAt));
 
         // Core models
         CreateMap<AsymmetricKey, AsymmetricKeyModel>()

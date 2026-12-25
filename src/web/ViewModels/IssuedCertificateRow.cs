@@ -10,4 +10,5 @@ public record IssuedCertificateRow(
     DateTime Expiry,
     CertificateStatus Status,
     bool IsCaCertificate,
-    bool IsRevoked);
+    bool IsRevoked,
+    bool HasStoredKey);
