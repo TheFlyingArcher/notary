@@ -9,6 +9,20 @@ notes are level 4 or deeper.
 
 # Changelog
 
+## v1.2.29 - 2026-12-26
+
+#### What's Changed
+* Bump the nuget group with 1 update by @dependabot[bot] in https://github.com/TheFlyingArcher/notary/pull/103
+
+#### What's Changed
+* Upgrade AutoMapper to 16.3.0 (Dependabot alert #3) (#101)
+* Bump the nuget group with 1 update by @dependabot[bot] in https://github.com/TheFlyingArcher/notary/pull/99
+* Issue certificates from a CSR, with YubiKey attestation (#105)
+* Bump the nuget group with 1 update by @dependabot[bot] in https://github.com/TheFlyingArcher/notary/pull/103
+
+#### New Contributors
+* @dependabot[bot] made their first contribution in https://github.com/TheFlyingArcher/notary/pull/99
+
 ## v1.2.25 - 2026-11-08
 
 #### Loading overlay
