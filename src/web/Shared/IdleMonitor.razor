@@ -1,0 +1,110 @@
+@using Notary.Configuration
+@using Notary.Session
+@implements IAsyncDisposable
+
+@* Rendered here rather than as a MudDialog, which closes on navigation. Only the two buttons, or the countdown
+   running out, end it: there is no backdrop or Escape handling. *@
+@if (_secondsLeft is { } seconds)
+{
+    <MudOverlay Visible="true" Modal="true" DarkBackground="true" ZIndex="2000">
+        <MudFocusTrap>
+            <MudPaper Elevation="8" Class="pa-6 d-flex flex-column gap-4" role="alertdialog" aria-modal="true"
+                      aria-labelledby="idle-prompt-title" aria-describedby="idle-prompt-text">
+                <MudText Typo="Typo.h6" id="idle-prompt-title">Are you still there?</MudText>
+                <MudText id="idle-prompt-text">You will be logged out in @seconds @(seconds == 1 ? "second" : "seconds").</MudText>
+                <MudStack Row="true" Justify="Justify.FlexEnd">
+                    <MudButton Variant="Variant.Text" OnClick="LogOutAsync">Log Out</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="StayAsync">Yes</MudButton>
+                </MudStack>
+            </MudPaper>
+        </MudFocusTrap>
+    </MudOverlay>
+}
+
+@code {
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<IdleMonitor>? _self;
+    private int? _secondsLeft;
+
+    [Inject]
+    public IJSRuntime JS { get; set; } = default!;
+
+    [Inject]
+    public NotarySessionConfiguration Settings { get; set; } = default!;
+
+    [Inject]
+    public AuthenticationStateProvider AuthenticationStateProvider { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        var sessionId = NotarySessionClaims.GetSessionId(user);
+        if (sessionId == null)
+        {
+            return;
+        }
+
+        var idle = Settings.GetEffectiveIdleTimeout(NotarySessionClaims.GetTokenLifetime(user));
+        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/idle-monitor.js");
+        _self = DotNetObjectReference.Create(this);
+        await _module.InvokeVoidAsync("start", _self, new
+        {
+            sessionId,
+            idleMs = idle.TotalMilliseconds,
+            countdownMs = Settings.IdlePromptDuration.TotalMilliseconds
+        });
+    }
+
+    [JSInvokable]
+    public void ShowPrompt(int secondsLeft)
+    {
+        _secondsLeft = secondsLeft;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void HidePrompt()
+    {
+        _secondsLeft = null;
+        StateHasChanged();
+    }
+
+    private async Task StayAsync()
+    {
+        if (_module != null)
+        {
+            await _module.InvokeVoidAsync("stayActive");
+        }
+    }
+
+    private async Task LogOutAsync()
+    {
+        if (_module != null)
+        {
+            await _module.InvokeVoidAsync("logOut");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module != null)
+            {
+                await _module.InvokeVoidAsync("stop");
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is gone. The script carries on in the browser, which is what should happen.
+        }
+
+        _self?.Dispose();
+    }
+}
