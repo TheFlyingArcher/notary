@@ -62,6 +62,12 @@ jobs:
           -p:Threshold=65
           -p:ThresholdType=line
           -p:ThresholdStat=total
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test Browser Scripts
+        run: node --test src/test/js/*.test.mjs
       - name: Upload Coverage Report
         if: always()
         uses: actions/upload-artifact@v4

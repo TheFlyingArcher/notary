@@ -14,6 +14,7 @@ namespace Notary.Configuration
             ActiveDirectory = new NotaryActiveDirectoryConfiguration();
             Database = new NotaryDatabaseConfiguration();
             OpenId = new NotaryOpenIdConfiguration();
+            Session = new NotarySessionConfiguration();
             TokenSettings = new NotaryTokenSettingsConfiguration();
         }
 
@@ -25,6 +26,7 @@ namespace Notary.Configuration
             ActiveDirectory = config.ActiveDirectory;
             Authentication = config.Authentication;
             Database = config.Database;
+            Session = config.Session;
             TokenSettings = config.TokenSettings;
         }
 
@@ -58,6 +60,9 @@ namespace Notary.Configuration
 
             // Auth0 sign-in is optional, but once a domain is set its client credentials are required
             OpenId?.Validate();
+
+            // An idle limit outside the allowed range would leave sessions open too long or log users out at once
+            Session.Validate();
         }
 
         /// <summary>
@@ -105,6 +110,8 @@ namespace Notary.Configuration
         public int CrlValidityDays { get; set; } = 7;
 
         public NotaryOpenIdConfiguration OpenId { get; }
+
+        public NotarySessionConfiguration Session { get; }
 
         public NotaryTokenSettingsConfiguration TokenSettings { get; }
     }

@@ -103,6 +103,60 @@ public class NotaryConfigurationBinderTest
     }
 
     [Test]
+    public void BindSetsTheSessionNumbers()
+    {
+        var config = new NotaryConfiguration();
+        var settings = new Dictionary<string, string?>
+        {
+            ["NOTARY_IDLE_TIMEOUT_MINUTES"] = "15",
+            ["NOTARY_IDLE_PROMPT_SECONDS"] = "90"
+        };
+
+        NotaryConfigurationBinder.Bind(config, From(settings));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(config.Session.IdleTimeoutMinutes, Is.EqualTo(15));
+            Assert.That(config.Session.IdlePromptSeconds, Is.EqualTo(90));
+        });
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    public void BindKeepsTheSessionDefaultsWhenTheSettingIsMissingOrEmpty(string? value)
+    {
+        var config = new NotaryConfiguration();
+        var settings = new Dictionary<string, string?>
+        {
+            ["NOTARY_IDLE_TIMEOUT_MINUTES"] = value,
+            ["NOTARY_IDLE_PROMPT_SECONDS"] = value
+        };
+
+        NotaryConfigurationBinder.Bind(config, From(settings));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(config.Session.IdleTimeoutMinutes, Is.EqualTo(5));
+            Assert.That(config.Session.IdlePromptSeconds, Is.EqualTo(60));
+        });
+    }
+
+    [TestCase("NOTARY_IDLE_TIMEOUT_MINUTES", "five")]
+    [TestCase("NOTARY_IDLE_TIMEOUT_MINUTES", "2.5")]
+    [TestCase("NOTARY_IDLE_PROMPT_SECONDS", "60s")]
+    [TestCase("NOTARY_IDLE_PROMPT_SECONDS", "99999999999")]
+    [TestCase("NOTARY_IDLE_PROMPT_SECONDS", " ")]
+    public void BindRejectsASettingThatIsNotAWholeNumber(string name, string value)
+    {
+        var settings = new Dictionary<string, string?> { [name] = value };
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => NotaryConfigurationBinder.Bind(new NotaryConfiguration(), From(settings)));
+
+        Assert.That(ex!.Message, Does.Contain(name).And.Contain("whole number"));
+    }
+
+    [Test]
     public void BindRejectsNullArguments()
     {
         Assert.Throws<ArgumentNullException>(() => NotaryConfigurationBinder.Bind(null!, _ => null!));

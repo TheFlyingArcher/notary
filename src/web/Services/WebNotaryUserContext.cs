@@ -1,17 +1,35 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Notary.Security;
+using Notary.Session;
 
 namespace Notary.Web.Services;
 
 /// <summary>
-/// The signed-in user of the current Blazor circuit or, outside a circuit, of the current HTTP request
+/// The signed-in user of the current Blazor circuit or, outside a circuit, of the current HTTP request. A user whose
+/// session has gone idle or been logged out is not reported, so services deny them even on a page that is still open.
 /// </summary>
 public sealed class WebNotaryUserContext(
     AuthenticationStateProvider authenticationStateProvider,
-    IHttpContextAccessor httpContextAccessor) : INotaryUserContext
+    IHttpContextAccessor httpContextAccessor,
+    SessionActivityRegistry sessions) : INotaryUserContext
 {
     public ClaimsPrincipal User
+    {
+        get
+        {
+            var user = SignedInUser;
+            if (user?.Identity?.IsAuthenticated != true)
+            {
+                return user!;
+            }
+
+            var sessionId = NotarySessionClaims.GetSessionId(user);
+            return sessionId != null && sessions.IsActive(sessionId) ? user : null!;
+        }
+    }
+
+    private ClaimsPrincipal? SignedInUser
     {
         get
         {

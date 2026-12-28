@@ -931,6 +931,47 @@ intents:
         mode: autopilot
         depends_on:
           - attestation-in-csr-issuance
+  - id: idle-logout
+    title: Log out idle users
+    status: completed
+    work_items:
+      - id: idle-timeout-settings
+        title: Idle timeout settings and startup validation
+        status: completed
+        complexity: medium
+        mode: confirm
+        depends_on: []
+        run_id: run-specsmd-fire-builder-3f3575-001
+        completed_at: 2026-12-27T22:42:07.559Z
+      - id: server-idle-enforcement
+        title: Server-side idle enforcement
+        status: completed
+        complexity: high
+        mode: validate
+        depends_on:
+          - idle-timeout-settings
+        run_id: run-specsmd-fire-builder-3f3575-002
+        completed_at: 2026-12-28T02:21:06.649Z
+      - id: idle-prompt-dialog
+        title: Idle prompt dialog and browser activity tracking
+        status: completed
+        complexity: medium
+        mode: confirm
+        depends_on:
+          - idle-timeout-settings
+          - server-idle-enforcement
+        run_id: run-specsmd-fire-builder-3f3575-003
+        completed_at: 2026-12-28T20:25:25.916Z
+      - id: idle-logout-docs-uat
+        title: Idle logout docs, deploy settings and UAT checklist
+        status: completed
+        complexity: low
+        mode: autopilot
+        depends_on:
+          - idle-prompt-dialog
+        run_id: run-specsmd-fire-builder-3f3575-004
+        completed_at: 2026-12-28T20:55:43.969Z
+    completed_at: 2026-12-28T20:55:43.995Z
 runs:
   active: []
   completed:
@@ -1532,3 +1573,35 @@ runs:
           mode: confirm
       started: 2026-12-23T19:25:53.104Z
       completed: 2026-12-23T19:32:19.039Z
+    - id: run-specsmd-fire-builder-3f3575-001
+      scope: single
+      work_items:
+        - id: idle-timeout-settings
+          intent: idle-logout
+          mode: confirm
+      started: 2026-12-27T22:38:38.459Z
+      completed: 2026-12-27T22:42:07.559Z
+    - id: run-specsmd-fire-builder-3f3575-002
+      scope: single
+      work_items:
+        - id: server-idle-enforcement
+          intent: idle-logout
+          mode: validate
+      started: 2026-12-28T02:13:03.539Z
+      completed: 2026-12-28T02:21:06.649Z
+    - id: run-specsmd-fire-builder-3f3575-003
+      scope: single
+      work_items:
+        - id: idle-prompt-dialog
+          intent: idle-logout
+          mode: confirm
+      started: 2026-12-28T20:13:58.539Z
+      completed: 2026-12-28T20:25:25.916Z
+    - id: run-specsmd-fire-builder-3f3575-004
+      scope: single
+      work_items:
+        - id: idle-logout-docs-uat
+          intent: idle-logout
+          mode: autopilot
+      started: 2026-12-28T20:52:50.710Z
+      completed: 2026-12-28T20:55:43.969Z

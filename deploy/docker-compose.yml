@@ -37,6 +37,10 @@ services:
       # Optional. Public base address used in the CRL distribution points of issued certificates,
       # e.g. https://pki.example.com. When blank, the address the request arrived at is used.
       NOTARY_CRL_ENDPOINT: ${NOTARY_CRL_ENDPOINT:-}
+
+      # Optional. Idle logout (see docs/idle-logout.md). Out-of-range values stop Notary at startup.
+      NOTARY_IDLE_TIMEOUT_MINUTES: ${NOTARY_IDLE_TIMEOUT_MINUTES:-5}
+      NOTARY_IDLE_PROMPT_SECONDS: ${NOTARY_IDLE_PROMPT_SECONDS:-60}
     volumes:
       # ASP.NET Data Protection keys (sign-in cookies, anti-forgery tokens). Without a volume they are lost when the
       # container is recreated on each deploy, which signs everyone out.

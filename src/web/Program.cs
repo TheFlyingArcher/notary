@@ -3,6 +3,7 @@ using Auth0.AspNetCore.Authentication;
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
 using log4net;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MudBlazor.Services;
@@ -67,8 +68,11 @@ if (config.OpenId != null)
         o.Domain = config.OpenId.Domain;
         o.ClientId = config.OpenId.ClientId;
         o.ClientSecret = config.OpenId.ClientSecret;
+        o.OpenIdConnectEvents = new OpenIdConnectEvents { OnTokenValidated = SessionCookieEvents.OnTokenValidated };
     });
 }
+// Ends sessions that have been idle too long, whether or not the browser ran its own timer
+builder.Services.AddSessionEnforcement(config.Session);
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMudServices();
@@ -139,6 +143,8 @@ app.Use(async (context, next) =>
 });
 
 app.UseAuthentication();
+
+app.UseRejectedSessionLogout();
 
 app.UseAuthorization();
 

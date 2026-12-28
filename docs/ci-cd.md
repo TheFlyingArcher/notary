@@ -177,6 +177,8 @@ The stack runs `notary-web` (published only on `127.0.0.1:8080` for NGINX, see #
 | `NOTARY_OPENID_DOMAIN`, `NOTARY_OPENID_CLIENTID`, `NOTARY_OPENID_CLIENTSECRET` | Yes | The **production** Auth0 application used to sign in. See [Auth0 tenants](#auth0-tenants) |
 | `NOTARY_OPENID_TENANT` | Yes | `production` on the Pi. Notary refuses to start if it does not match the environment. **Add it before deploying the release that introduced it** |
 | `NOTARY_CRL_ENDPOINT` | No | Public base URL for CRL distribution points, set before issuing, it is baked into each certificate. Use `http://` (e.g. `http://notary.unionsquared.lan`): CRLs are fetched over plain HTTP so revocation checks are not circular |
+| `NOTARY_IDLE_TIMEOUT_MINUTES` | No | Minutes without activity before the idle prompt, 2 to 60, default 5. See [idle-logout.md](idle-logout.md) |
+| `NOTARY_IDLE_PROMPT_SECONDS` | No | Seconds to answer the idle prompt, 31 to 300, default 60 |
 
 Notes:
 
