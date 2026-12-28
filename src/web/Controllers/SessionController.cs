@@ -11,17 +11,9 @@ namespace Notary.Web.Controllers;
 [Route("api/session")]
 public class SessionController(SessionActivityRegistry registry, TimeProvider timeProvider) : ControllerBase
 {
-    // Another site cannot send a custom header without a CORS preflight, which this application never allows
-    private const string ActivityHeader = "X-Notary-Activity";
-
-    [HttpPost("activity")]
+    [HttpPost("activity"), RequireActivityHeader]
     public async Task<IActionResult> Activity()
     {
-        if (Request.Headers[ActivityHeader] != "1")
-        {
-            return BadRequest();
-        }
-
         // Checked here rather than with [Authorize], which would redirect to Auth0 instead of answering 401
         var result = await HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         var sessionId = result.Succeeded ? NotarySessionClaims.GetSessionId(result.Principal) : null;
