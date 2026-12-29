@@ -9,6 +9,11 @@ notes are level 4 or deeper.
 
 # Changelog
 
+## v1.2.30 - 2026-12-29
+
+#### What's Changed
+* Log out idle users after a configurable period (#108)
+
 ## v1.2.29 - 2026-12-26
 
 #### What's Changed
